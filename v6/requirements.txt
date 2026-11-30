@@ -1,0 +1,28 @@
+# StudyMate v6 - everything the app and the engine need (pip install -r requirements.txt)
+
+# the app (desktop window + web)
+flet>=1.1.4
+flet-video>=1.1.4
+flet-desktop>=1.1.4
+flet-web>=1.1.4
+
+# the engine
+ollama              # talks to Ollama on your PC or on Kaggle
+playwright          # Chromium draws each Excalidraw scene
+imageio-ffmpeg      # ffmpeg, to make the MP4s
+pypdfium2           # reads the PDF
+pypdf
+rapidocr_onnxruntime  # reads text inside pictures
+kokoro-onnx         # natural voice
+soundfile
+piper-tts           # fast voice
+numpy
+scipy
+sympy               # solves the maths on the page
+pint                # units
+matplotlib
+cairosvg
+pillow
+rdkit               # draws molecules
+sqlglot             # runs SQL examples
+httpx

@@ -1,0 +1,20 @@
+{
+  "private": true,
+  "description": "Offline icon sets for StudyMate (installed by the setup script with: npm install)",
+  "dependencies": {
+    "@iconify-json/carbon": "^1.2.30",
+    "@iconify-json/devicon": "^1.2.84",
+    "@iconify-json/fluent-emoji-flat": "^1.2.6",
+    "@iconify-json/game-icons": "^1.2.4",
+    "@iconify-json/healthicons": "^1.2.18",
+    "@iconify-json/logos": "^1.2.20",
+    "@iconify-json/mdi": "^1.2.3",
+    "@iconify-json/medical-icon": "^1.2.0",
+    "@iconify-json/noto": "^1.2.10",
+    "@iconify-json/simple-icons": "^1.2.103",
+    "@iconify-json/streamline-color": "^1.2.2",
+    "@iconify-json/tabler": "^1.2.46",
+    "@iconify-json/twemoji": "^1.2.5",
+    "@iconify-json/vscode-icons": "^1.2.100"
+  }
+}
