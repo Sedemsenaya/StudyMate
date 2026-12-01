@@ -1,0 +1,27 @@
+# StudyMate v7 (web) - everything the server needs (pip install -r requirements.txt)
+
+# the web app
+flet>=1.1.4
+flet-video>=1.1.4
+flet-web>=1.1.4         # also brings FastAPI and Uvicorn (the web server)
+
+# the engine
+ollama              # talks to Ollama on the user's Kaggle notebook
+playwright          # Chromium draws each Excalidraw scene
+imageio-ffmpeg      # ffmpeg, to make the MP4s
+pypdfium2           # reads the PDF (and counts its pages for the page limit)
+pypdf
+rapidocr_onnxruntime  # reads text inside pictures
+kokoro-onnx         # natural voice
+soundfile
+piper-tts           # fast voice
+numpy
+scipy
+sympy               # solves the maths on the page
+pint                # units
+matplotlib
+cairosvg
+pillow
+rdkit               # draws molecules
+sqlglot             # runs SQL examples
+httpx

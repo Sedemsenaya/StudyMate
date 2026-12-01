@@ -1,0 +1,17 @@
+# secrets: never on GitHub
+.env
+
+# Python
+.venv/
+__pycache__/
+
+# downloaded by the Docker build - not source code
+engine/assets/bioicons/
+engine/assets/excalidraw-libraries/
+engine/assets/node_modules/
+engine/assets/voices/
+
+# local test data and backups
+data/
+backups/
+*.mp4

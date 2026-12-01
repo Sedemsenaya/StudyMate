@@ -1,0 +1,12 @@
+.venv
+**/__pycache__
+.git
+.idea
+.env
+engine/assets/node_modules
+engine/assets/excalidraw-libraries
+engine/assets/bioicons
+engine/assets/voices
+*.mp4
+data/
+backups/

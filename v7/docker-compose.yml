@@ -1,0 +1,35 @@
+# StudyMate v7 on one server: the app + a Cloudflare Tunnel (HTTPS, no open ports).
+#   cp .env.example .env      then fill it in (DEPLOY.md, steps 3-5)
+#   docker compose up -d --build
+#   docker compose logs -f studymate
+services:
+  studymate:
+    build: .
+    image: studymate:v7
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      STUDYMATE_HOME: /data
+      PORT: "8550"
+    volumes:
+      - studymate-data:/data              # videos, uploads, cache, the database: survives rebuilds
+    ports:
+      - "127.0.0.1:8550:8550"             # only this server can reach it; the public goes through the tunnel
+    shm_size: "1gb"                       # Chromium needs more shared memory than Docker's default 64 MB
+    mem_limit: "10g"                      # leave room for the system on a 12 GB server
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - studymate
+    profiles: ["tunnel"]                  # started with:  docker compose --profile tunnel up -d
+
+volumes:
+  studymate-data:
