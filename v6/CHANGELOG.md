@@ -1,5 +1,23 @@
 # StudyMate changelog
 
+## 1.0.4
+
+**LeetCode math sheets and richer lessons**
+- Every problem now gets a one-page **math sheet picture** (PNG): the problem, the rule, the example drawn,
+  the steps with the real numbers, check and why it works, complexity, takeaway and a "your turn".
+  It shows on the LeetCode page, is saved next to the lessons, and closes each video.
+- Lessons follow the rule → example → step by step → check → why → how fast → takeaway → your turn
+  (a new example, a pause, then the answer worked out).
+- New drawings: trees with each node's range (−∞ < 5 < +∞), linked lists with slow/fast pointers and the
+  loop arrow, chessboards, DP tables, two pointers.
+- 32 hand-written number walkthroughs (was 14), e.g. Validate BST, Linked List Cycle, N-Queens, Stock with
+  Cooldown, Unique Paths, LCS, 3Sum, Merge Intervals.
+- AI option fixed: its own picker and Test button on the LeetCode page; markdown answers are read; failures
+  are retried next time; the page says how many AI walkthroughs were kept.
+
+**My videos**
+- Search box to find a video by name.
+
 ## 1.0.3
 
 **LeetCode math (new page)**

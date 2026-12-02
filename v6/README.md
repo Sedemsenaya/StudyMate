@@ -72,9 +72,11 @@ No AI and no extra packages needed.
 category or one problem, then **Math sheet only** (seconds, shown in the app) or **Generate videos**
 (about 1 to 3 minutes each; they appear in My videos). Files go to `~/StudyMate/leetcode`.
 
-Each lesson teaches the math with plain numbers: the condition, the example worked step by step, a pause to
-predict, the check, how fast it is, the takeaway. Tick the AI box to have your Ollama write number-by-number
-steps for problems without a hand-written walkthrough (kept only if they reach the right answer).
+Each lesson teaches the math with plain numbers: the rule, the example drawn and worked step by step, a pause
+to predict, the check, why it works, how fast it is, the takeaway, then a new example for you to try. Every
+problem also gets a one-page math sheet picture (`NNN_slug.png`). Pick an AI under "AI for the worked steps" to
+have Ollama write number-by-number steps for problems without a hand-written walkthrough (kept only if they
+reach the right answer).
 
 Command line:
 
@@ -84,7 +86,8 @@ python engine/run.py ~/StudyMate/leetcode --ai off
 ```
 
 Code: `engine/leetcode.py` (lessons + sheets), `engine/lc_math.py` (number walkthroughs),
-`engine/lc_notes.py` (the math of each problem), `engine/neetcode150.py`, `app/pages/leetcode.py`.
+`engine/lc_notes.py` (the math of each problem), `engine/lc_draw.py` (video drawings),
+`engine/lc_sheet.py` (math sheet pictures), `engine/neetcode150.py`, `app/pages/leetcode.py`.
 
 ## Where files go (any user, any computer)
 

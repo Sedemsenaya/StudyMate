@@ -340,145 +340,332 @@ def cost_numbers(cost):
 
 # ====================================================================== one lesson
 
-def lesson(row, category, number, slug):
-    note = NOTES.get(slug) or NOTES.get(row["task_id"])
-    exs = examples(row["problem_description"])
-    title = f"{row['question_id']}. " + row["task_id"].replace("-", " ").title()
-    params = re.findall(r"(\w+)\s*:", re.sub(r"self\s*,?", "", row["starter_code"].split("def ", 1)[-1].split(")")[0]))
-    scenes, sheet = [], [f"# {title}", f"*{row['difficulty']} · {category} · {', '.join(row['tags'])}*", ""]
-    sid = f"LC{number:03d}"
+def param_kinds(row):
+    """{param: tree | ll | grid | array | string | value} from the starter code's type hints."""
+    sig = row["starter_code"].split("def ", 1)[-1].split("->")[0]
+    out = {}
+    for name, typ in re.findall(r"(\w+)\s*:\s*([^,)]+(?:\[[^\]]*\])?[^,)]*)", sig):
+        if name == "self":
+            continue
+        out[name] = ("tree" if "TreeNode" in typ else "ll" if "ListNode" in typ else
+                     "grid" if "List[List" in typ else "array" if "List[" in typ else
+                     "string" if typ.strip() == "str" else "value")
+    return out
 
-    def add(sc):
-        sc.setdefault("units", [])
-        sc.setdefault("note", "")
-        sc.setdefault("concept", "")
-        sc.setdefault("source", {"pages": []})
-        scenes.append(sc)
 
-    stmt = statement(row["problem_description"])
-    add({"id": f"{sid}-1", "title": title, "idea_kind": "question", "visual_type": "prompt_card",
-         "visuals": [{"type": "prompt_card", "label": f"{row['difficulty']} · {category}", "text": _cut(stmt, 420)}],
-         "narration": f"{title}. {_cut(stmt, 500)}"})
-    sheet += ["## Problem", stmt, ""]
+def static_frame(row, input_text):
+    """A drawing of the example's input (tree, linked list, grid, array, string), or {}."""
+    from lc_draw import tree_nodes
+    a = lc_math.parse_input(input_text)
+    if not a:
+        return {}
+    kinds = param_kinds(row)
+    lls = [{"name": k, "vals": v} for k, v in a.items() if kinds.get(k) == "ll" and isinstance(v, list)]
+    if lls:
+        if "pos" in a and len(lls) == 1:
+            lls[0]["cycle"] = a["pos"] if a["pos"] >= 0 else None
+            lls[0]["name"] = ""
+        return {"kind": "lls", "struct": lls[:3]}
+    for k, v in a.items():
+        if kinds.get(k) == "tree" and isinstance(v, list):
+            return {"kind": "tree", "struct": tree_nodes(v)}
+    for k, v in a.items():
+        if isinstance(v, list) and v and all(isinstance(x, list) for x in v):
+            if len(v) <= 12 and max(len(x) for x in v) <= 16 and all(not isinstance(y, list) for x in v for y in x):
+                if all(isinstance(y, str) for x in v for y in x):
+                    return {"kind": "grid", "struct": v}
+                return {"kind": "table", "struct": v}
+        elif isinstance(v, list) and 0 < len(v) <= 24 and all(isinstance(x, (int, float, str)) for x in v):
+            return {"kind": "array", "struct": v}
+        elif isinstance(v, str) and 1 < len(v) <= 24:
+            return {"kind": "string", "struct": list(v)}
+    return {}
 
-    if note:
-        eq, idea, why, cost = note
-        add({"id": f"{sid}-2", "title": "The math", "idea_kind": "working", "visual_type": "subnet_steps",
-             "visuals": [{"type": "subnet_steps", "lines": [f"Condition: {eq}", f"Key idea: {idea}"]}],
-             "narration": f"Here is the math. The condition: {_say(eq)}. The key idea: {idea}"})
-        sheet += ["## The math", f"**Condition:** {eq}", "", f"**Key idea:** {idea}", ""]
-    else:
-        eq = idea = why = cost = ""
 
-    # the richest example that still fits on screen (Example 1 is often the trivial one)
-    limit = 220 if slug in lc_math.WALKERS else 110
-    fits = [e for e in exs if len(e["input"]) <= limit] or exs[:1]
-    ex = None
-    if fits:
-        top = max(len(e["input"]) for e in fits)
-        near = [e for e in fits if len(e["input"]) >= 0.9 * top]
-        good = [e for e in near if _norm(e["output"]) not in ("-1", "False", "false", "[]", '""', "0")]
-        ex = (good or near)[-1]
-    if ex:
-        add({"id": f"{sid}-3", "title": "Example", "idea_kind": "question", "visual_type": "prompt_card",
-             "visuals": [{"type": "prompt_card", "label": "Example", "text": f"Input: {ex['input']}"}],
-             "narration": f"Let's work an example. The input is {_say(ex['input'])}."})
-        add({"id": f"{sid}-4", "title": "Your turn: pause and predict", "idea_kind": "checkpoint",
-             "visual_type": "prompt_card", "hold": 5.0,
-             "visuals": [{"type": "prompt_card", "label": "Your turn",
-                          "text": f"Using the idea above, work out the output for: {ex['input']}"}],
-             "narration": "Your turn. Using the idea above, work out the output. Pause the video and try it."})
-        sheet += ["## Example", f"Input: `{ex['input']}`", ""]
+def asserts(row):
+    """The dataset's tests as examples: [{"input", "output"}] (list_node / tree_node wrappers removed)."""
+    out = []
+    for args, exp in re.findall(r"assert candidate\((.*)\) == (.*)", row["test"]):
+        out.append((args, exp))
+    for args, exp in re.findall(r"assert is_same_(?:list|tree)\(candidate\((.*)\), (?:list_node|tree_node)\((.*)\)\)",
+                                row["test"]):
+        out.append((args, exp))
+    res = []
+    for args, exp in out:
+        clean = re.sub(r"(?:list_node|tree_node)\((\[.*?\])\)", r"\1", args)
+        if "candidate" in clean or "(" in clean.replace("(", "", 0) and re.search(r"\w\(", clean):
+            continue
+        res.append({"input": clean.replace("None", "null").replace("True", "true").replace("False", "false"),
+                    "output": exp.strip().replace("None", "null").replace("True", "true").replace("False", "false"),
+                    "why": ""})
+    return res
 
-        call, expected = call_for(row, ex)
-        events, result = run_example(row, call)
-        walked = lc_math.walk(slug, ex["input"]) or (AI and ai_walk(row, ex, note))
-        frames, struct, lines = [], "", []
-        if walked:
-            frames = walked
-        elif events:
-            frames, struct = frames_from(events, params)
+
+def practice_example(row, ex, exs):
+    """A different, not-too-small example for 'your turn': the problem's other examples, then its test cases."""
+    n = len(ex["input"])
+    pool = [e for e in exs if e["input"] != ex["input"] and len(e["input"]) <= 110] + \
+        [e for e in asserts(row) if 4 <= len(e["input"]) <= 90]
+    pool = [e for e in pool if _norm(e["input"]) != _norm(ex["input"])]
+    if not pool:
+        return None
+    m = len(ex["output"])
+    pool.sort(key=lambda e: (len(e["input"]) < 0.6 * n or len(e["output"]) > 3 * m + 40, len(e["output"]) < 0.3 * m,
+                             _norm(e["output"]) == _norm(ex["output"]),
+                             abs(len(e["input"]) - n)))
+    return pool[0]
+
+
+def short_out(text, n=90):
+    """A long answer as a readable summary: a list of 92 boards -> '92 answers, the first: ...'."""
+    text = str(text)
+    if len(text) <= n:
+        return text
+    v = parse_output(text)
+    if isinstance(v, list) and v:
+        return f"{len(v)} answers, the first: {show(v[0], 60)}"
+    return _cut(text, n)
+
+
+def split_cost(cost):
+    t = re.search(r"(O\([^)]*\))\s*time", cost or "")
+    sp = re.search(r"(O\([^)]*\))\s*(?:extra\s+)?space", cost or "")
+    first = re.search(r"O\([^)]*\)", cost or "")
+    return (t.group(1) if t else first.group(0) if first else ""), (sp.group(1) if sp else "")
+
+
+def solve(row, slug, ex, note):
+    """Work one example: frames (math steps), the real answer, and whether it matches the expected output."""
+    call, expected = call_for(row, ex)
+    frames = lc_math.walk(slug, ex["input"])
+    how = "walker" if frames else ""
+    if not frames and AI:
+        frames = ai_walk(row, ex, note)
+        how = "ai" if frames else ""
+    events = None
+    if not frames:
+        events, _ = run_example(row, call)
+        if events:
+            params = list(param_kinds(row))
+            frames, _ = frames_from(events, params)
             for f in frames:
                 bits = [f"{c} = {f['vars'][c]}" for c in f["changed"] if c in f["vars"]][:4]
                 if f["ret"] is not None:
                     bits.append(f"answer = {f['ret']}")
                 f["math"] = ", ".join(bits)
             frames = [f for f in frames if f["math"]]
-        lines = [f["math"] for f in frames]
-        if frames:
-            add({"id": f"{sid}-5", "title": "Worked out with the real numbers", "idea_kind": "working",
-                 "visual_type": "lc_state",
-                 "visuals": [{"type": "lc_state", "name": struct, "frames": frames,
-                              "total": 0 if walked else len(events)}],
-                 "narration": "Here it is worked out with the real numbers. " +
-                              " ".join(f"Step {k}: {_say(l)}." for k, l in enumerate(lines, 1))})
-            sheet += ["## Worked out", *[f"{k}. {l}" for k, l in enumerate(lines, 1)], ""]
-        real = direct_result(row, call)
-        if real is not None:
-            want = parse_output(ex["output"])
-            ok = same(real, want)
-            check = [f"Output: {show(real, 80)}", f"Expected: {ex['output']}" +
-                     ("   ✓ matches" if ok else "   (the order of the groups doesn't matter)" if
-                      isinstance(real, list) and isinstance(want, list) and len(real) == len(want) else "")]
+            how = "trace"
+    pic = static_frame(row, ex["input"])
+    for f in frames or []:                      # AI and traced steps: show the example's picture behind them
+        if not f.get("kind") and pic and how != "trace":
+            f.update({k: v for k, v in pic.items()})
+    real = direct_result(row, call)
+    want = parse_output(ex["output"])
+    return {"input": ex["input"], "output": short_out(ex["output"]), "why": ex.get("why", ""), "frames": frames or [],
+            "how": how, "frame": pic or (frames[0] if frames and frames[0].get("kind") and how == "walker" else {}),
+            "answer": show(real, 80) if real is not None else "", "ok": real is not None and same(real, want),
+            "has_answer": real is not None}
+
+
+def lesson_data(row, category, number, slug):
+    note = NOTES.get(slug) or NOTES.get(row["task_id"]) or (AI and ai_note(row)) or None
+    exs = examples(row["problem_description"])
+    eq, idea, why, cost = note if note else ("", "", "", "")
+    limit = 220 if slug in lc_math.WALKERS else 110
+    fits = [e for e in exs if len(e["input"]) <= limit] or exs[:1]
+    ex = None
+    if fits:
+        top = max(len(e["input"]) for e in fits)
+        near = [e for e in fits if len(e["input"]) >= 0.9 * top]
+        good = [e for e in near if _norm(e["output"]) not in ("-1", "[]", '""', "0")] or near
+        ex = max(enumerate(good), key=lambda t: (len(t[1]["output"]), t[0]))[1]   # the richest answer
+    stmt = statement(row["problem_description"])
+    t, sp = split_cost(cost)
+    d = {"number": number, "slug": slug, "title": f"{row['question_id']}. " + row["task_id"].replace("-", " ").title(),
+         "difficulty": row["difficulty"], "category": category, "tags": row["tags"], "statement": stmt,
+         "short": _cut(stmt, 300), "eq": eq, "idea": idea, "why": why, "cost": cost, "time": t, "space": sp,
+         "cost_numbers": cost_numbers(t or cost), "take": TAKEAWAY.get(category, ""), "ex": None, "practice": None}
+    if ex:
+        d["ex"] = solve(row, slug, ex, note)
+        pr = practice_example(row, ex, exs)
+        if pr:
+            d["practice"] = solve(row, slug, pr, note)
+    return d
+
+
+def lesson_ir(d, sheet_png=None):
+    sid = f"LC{d['number']:03d}"
+    scenes = []
+
+    def add(title, kind, vt, visuals, narration, hold=0.0):
+        sc = {"id": f"{sid}-{len(scenes) + 1:02d}", "title": title, "idea_kind": kind, "visual_type": vt,
+              "visuals": visuals, "narration": narration, "units": [], "note": "", "concept": "",
+              "source": {"pages": []}}
+        if hold:
+            sc["hold"] = hold
+        scenes.append(sc)
+
+    lines = lambda ls: [{"type": "subnet_steps", "lines": [l for l in ls if l]}]
+    add(d["title"], "question", "prompt_card",
+        [{"type": "prompt_card", "label": f"{d['difficulty']} · {d['category']}", "text": _cut(d["statement"], 420)}],
+        f"{d['title']}. {_cut(d['statement'], 500)}")
+    if d["eq"]:
+        add("The rule", "working", "subnet_steps", lines([f"The math: {d['eq']}", f"Key idea: {d['idea']}"]),
+            f"The rule. {_say(d['eq'])}. {d['idea']}")
+    ex = d["ex"]
+    if ex:
+        add("The example", "question", "lc_example",
+            [{"type": "lc_example", "text": f"Input: {ex['input']}", "frame": ex["frame"]}],
+            f"Here is the example. The input is {_say(ex['input'])}.")
+        add("Your turn: predict", "checkpoint", "prompt_card",
+            [{"type": "prompt_card", "label": "Your turn",
+              "text": f"Using the rule, work out the answer for: {ex['input']}"}],
+            "Your turn. Using the rule, work out the answer. Pause the video and try it.", hold=5.0)
+        if ex["frames"]:
+            add("Step by step, with the real numbers", "working", "lc_state",
+                [{"type": "lc_state", "frames": ex["frames"]}],
+                "Now step by step, with the real numbers. " +
+                " ".join(f"Step {k}: {_say(f['math'])}." for k, f in enumerate(ex["frames"], 1)))
+        chk = [f"Output: {ex['answer']}" if ex["has_answer"] else "",
+               f"Expected: {ex['output']}" + ("   ✓ matches" if ex["ok"] else ""),
+               f"Because: {_cut(ex['why'], 160)}" if ex["why"] else ""]
+        add("Check the answer", "answer", "subnet_steps", lines(chk), " ".join(_say(c) + "." for c in chk if c))
+    if d["why"]:
+        add("Why it works", "working", "subnet_steps", lines([d["why"]]), f"Why does this always work? {d['why']}")
+    if d["time"]:
+        ls = [f"Time: {d['time']}", f"Space: {d['space']}" if d["space"] else ""] + d["cost_numbers"]
+        add("How fast is it?", "working", "subnet_steps", lines(ls), " ".join(_say(x) + "." for x in ls if x))
+    if d["take"]:
+        add("Takeaway", "answer", "prompt_card",
+            [{"type": "prompt_card", "label": "Takeaway", "text": f"{d['eq']}\n\n{d['take']}", "tone": "answer"}],
+            f"The takeaway. {_say(d['eq'])}. {d['take']}")
+    pr = d["practice"]
+    if pr:
+        add("Your turn: a new one", "checkpoint", "lc_example",
+            [{"type": "lc_example", "text": f"Your turn: {pr['input']}", "frame": pr["frame"],
+              "note": "Pause the video and work it out with the rule."}],
+            "Your turn, with a new example. Pause the video and work it out with the rule.", hold=8.0)
+        if pr["frames"] and pr["how"] in ("walker", "ai"):
+            add("Your turn: the answer", "answer", "lc_state", [{"type": "lc_state", "frames": pr["frames"]}],
+                "Here is how it works out. " + " ".join(f"Step {k}: {_say(f['math'])}." for k, f in
+                                                       enumerate(pr["frames"], 1)))
         else:
-            check = [f"Expected output: {ex['output']}"]
-        if ex["why"]:
-            check.append(f"Because: {_cut(ex['why'], 160)}")
-        if why:
-            check.append(f"Why the idea always works: {why}")
-        add({"id": f"{sid}-6", "title": "Check the answer", "idea_kind": "answer", "visual_type": "subnet_steps",
-             "visuals": [{"type": "subnet_steps", "lines": check}],
-             "narration": " ".join(_say(c) + "." for c in check)})
-        sheet += ["## Check", *[f"- {c}" for c in check], ""]
+            add("Your turn: the answer", "answer", "prompt_card",
+                [{"type": "prompt_card", "label": "Answer", "text": f"{pr['input']}\n\nAnswer: {pr['output']}",
+                  "tone": "answer"}], f"The answer is {_say(pr['output'])}.")
+    if sheet_png:
+        import base64
+        from PIL import Image
+        im = Image.open(sheet_png)
+        add("The whole lesson on one page", "figure", "figure",
+            [{"type": "figure", "png": base64.b64encode(Path(sheet_png).read_bytes()).decode(), "w": im.width,
+              "h": im.height, "caption": "math sheet"}],
+            "Here is the whole lesson on one page. Pause to read it, or find it as a picture in your LeetCode folder.",
+            hold=4.0)
+    return {"title": d["title"], "subject": d["category"], "source_pdf": f"{d['slug']}.lesson.json",
+            "scenes": scenes, "all_units": [], "page_stats": {}}
 
-    if cost:
-        nums = cost_numbers(cost)
-        add({"id": f"{sid}-7", "title": "How fast is it?", "idea_kind": "working", "visual_type": "subnet_steps",
-             "visuals": [{"type": "subnet_steps", "lines": [f"Cost: {cost}"] + nums}],
-             "narration": f"How fast is it? {_say(cost)}. " + " ".join(_say(x) + "." for x in nums)})
-        sheet += ["## How fast", f"{cost}", *[f"- {x}" for x in nums], ""]
 
-    take = TAKEAWAY.get(category, "")
-    if take:
-        add({"id": f"{sid}-8", "title": "Takeaway", "idea_kind": "answer", "visual_type": "prompt_card",
-             "visuals": [{"type": "prompt_card", "label": category, "text": take, "tone": "answer"}],
-             "narration": f"The takeaway for {category}: {take}"})
-        sheet += ["## Takeaway", take, ""]
-    ir = {"title": title, "subject": category, "source_pdf": f"{row['task_id']}.lesson.json",
-          "scenes": scenes, "all_units": [], "page_stats": {}}
-    return ir, "\n".join(sheet)
+def lesson_md(d):
+    ex, pr = d["ex"] or {}, d["practice"] or {}
+    out = [f"# {d['title']}", f"*{d['difficulty']} · {d['category']} · {', '.join(d['tags'])}*", "",
+           "## 1. The problem", d["statement"], ""]
+    if d["eq"]:
+        out += ["## 2. The rule", f"**{d['eq']}**", "", d["idea"], ""]
+    if ex:
+        out += ["## 3. Example", f"`{ex['input']}`", ""]
+        if ex["frames"]:
+            out += ["## 4. Step by step"] + [f"{k}. {f['math']}" for k, f in enumerate(ex["frames"], 1)] + [""]
+        out += ["## 5. Check", f"Output: `{ex['answer']}`  Expected: `{ex['output']}`" + (" ✓" if ex["ok"] else ""), ""]
+    if d["why"]:
+        out += ["## 6. Why it works", d["why"], ""]
+    if d["time"]:
+        out += ["## 7. Complexity", f"- Time: {d['time']}", f"- Space: {d['space'] or '—'}"] + \
+               [f"- {x}" for x in d["cost_numbers"] if not x.endswith("in numbers:")] + [""]
+    if d["take"]:
+        out += ["## Takeaway", f"**{d['eq']}**", "", d["take"], ""]
+    if pr:
+        out += ["## Your turn", f"`{pr['input']}`", "", f"<details><summary>Answer</summary>{pr['output']}</details>", ""]
+    return "\n".join(out)
 
 
 AI = None          # set by --ai: an ollama Client + model, used for problems without a hand-written walker
 AI_CACHE = {}
 
 
+AI_STATS = {"asked": 0, "kept": 0, "rejected": 0, "error": ""}
+
+
+def _ai_chat(prompt):
+    try:
+        r = AI["client"].chat(model=AI["model"], messages=[{"role": "user", "content": prompt}],
+                              think=False, options={"temperature": 0.2, "num_predict": 700})
+    except TypeError:                                     # older ollama package: no think=
+        r = AI["client"].chat(model=AI["model"], messages=[{"role": "user", "content": prompt + " /no_think"}],
+                              options={"temperature": 0.2, "num_predict": 700})
+    msg = r["message"] if isinstance(r, dict) else r.message
+    text = msg["content"] if isinstance(msg, dict) else msg.content
+    return re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+
+
+def _clean_line(l):
+    l = re.sub(r"[*_`#>]+", "", l).strip()
+    l = re.sub(r"^(step\s*)?\d+\s*[.):-]\s*", "", l, flags=re.I).strip()
+    return l.replace("\\(", "").replace("\\)", "").replace("\\times", "×").replace("\\le", "≤").replace("\\ge", "≥")
+
+
 def ai_walk(row, ex, note):
-    """The worked example as plain arithmetic lines from the local AI, kept only if it reaches the right answer."""
+    """The worked example as plain arithmetic lines from the AI, kept only if it reaches the right answer."""
     key = f"{row['task_id']}|{ex['input']}"
-    if key in AI_CACHE:
-        return [lc_math.F(l) for l in AI_CACHE[key]] or None
+    if AI_CACHE.get(key):
+        return [lc_math.F(l) for l in AI_CACHE[key]]
     idea = f"The math: {note[0]}. Key idea: {note[1]}" if note else ""
     prompt = (f"Problem: {_cut(statement(row['problem_description']), 900)}\n{idea}\n"
               f"Example input: {ex['input']}\nCorrect output: {ex['output']}\n\n"
-              "Solve this example by hand like a math worksheet. Write 3 to 10 numbered steps. Each step is ONE "
-              "short line of arithmetic or comparison with the real numbers (like 'need = 9 - 2 = 7, 7 not seen, "
-              "remember 2'). No code, no variable dumps, no fancy notation. The last step must say "
-              f"'answer = {ex['output']}'.")
+              "Solve this example by hand like a math worksheet. Write 3 to 10 numbered steps, one per line "
+              "('1. ...'). Each step is ONE short line of arithmetic or comparison with the real numbers, for example "
+              "'need = 9 - 2 = 7, 7 not seen yet, remember 2' or 'left of 5: -inf < 1 < 5, valid'. No code, no "
+              f"markdown, no LaTeX. The last step must say 'answer = {ex['output']}'.")
     for _ in range(2):
+        AI_STATS["asked"] += 1
         try:
-            r = AI["client"].chat(model=AI["model"], messages=[{"role": "user", "content": prompt}],
-                                  think=False, options={"temperature": 0.2, "num_predict": 600})
-            text = r["message"]["content"]
-        except Exception:
+            text = _ai_chat(prompt)
+        except Exception as e:
+            AI_STATS["error"] = f"{type(e).__name__}: {str(e)[:160]}"
             return None
-        lines = [re.sub(r"^\s*(step\s*)?\d+[.):]\s*", "", l, flags=re.I).strip(" *")
-                 for l in text.splitlines() if re.match(r"^\s*(step\s*)?\d+[.):]", l, re.I)]
+        raw = [l for l in text.splitlines() if re.match(r"^\W*(step\s*)?\d+\s*[.):-]", l.strip(), re.I)]
+        lines = [_clean_line(l) for l in raw]
         lines = [l for l in lines if l and "def " not in l and "return " not in l][:10]
-        if lines and _norm(ex["output"]) in _norm(lines[-1]):
+        if lines and _norm(ex["output"]).lower() in _norm(lines[-1]).lower():
             AI_CACHE[key] = lines
+            AI_STATS["kept"] += 1
             return [lc_math.F(l) for l in lines]
-    AI_CACHE[key] = []
+        AI_STATS["rejected"] += 1
+    return None                      # not cached: the next run tries again
+
+
+def ai_note(row):
+    """Condition / key idea / why / cost for problems outside the hand-written notes."""
+    key = f"{row['task_id']}|note"
+    if AI_CACHE.get(key):
+        return tuple(AI_CACHE[key])
+    prompt = (f"Problem: {_cut(statement(row['problem_description']), 900)}\nA correct solution's explanation: "
+              f"{_cut(row.get('response') or '', 1200)}\n\nAnswer in exactly 4 lines, plain text, no markdown:\n"
+              "Condition: <the math condition or recurrence with plain symbols>\nKey idea: <one sentence>\n"
+              "Why: <one sentence on why it is always correct>\nCost: <O(...) time, O(...) space>")
+    try:
+        text = _ai_chat(prompt)
+    except Exception as e:
+        AI_STATS["error"] = f"{type(e).__name__}: {str(e)[:160]}"
+        return None
+    got = {}
+    for l in text.splitlines():
+        m = re.match(r"\W*(condition|key idea|why|cost)\W*:\s*(.+)", l.strip(), re.I)
+        if m:
+            got[m.group(1).lower()] = _clean_line(m.group(2))
+    if len(got) == 4:
+        AI_CACHE[key] = [got["condition"], got["key idea"], got["why"], got["cost"]]
+        return tuple(AI_CACHE[key])
     return None
 
 
@@ -498,9 +685,10 @@ def _cut(s, n):
 def _say(s):
     """Math symbols as words for the voice."""
     s = str(s)
-    for a, b in (("≠", " is not "), ("≤", " at most "), ("≥", " at least "), ("−", " minus "), ("×", " times "),
+    for a, b in (("+∞", " plus infinity"), ("≠", " is not "), ("≤", " at most "), ("≥", " at least "), ("−", " minus "), ("×", " times "),
                  ("÷", " divided by "), ("→", " then "), ("⊕", " XOR "), ("Σ", "sum of "), ("²", " squared"),
-                 ("√", "square root of "), ("∞", "infinity"), ("⇔", " exactly when "), ("O(", "big O of ("), ("✓", ", check"), ("←", "")):
+                 ("√", "square root of "), ("∞", "infinity"), ("⇔", " exactly when "), ("O(", "big O of ("), ("✓", ", check"), ("✗", ", not valid"), ("←", ""),
+                 (" < ", " is less than "), (" > ", " is greater than "), (" = ", " equals ")):
         s = s.replace(a, b)
     return re.sub(r"\s+", " ", s).strip()
 
@@ -508,121 +696,8 @@ def _say(s):
 # ====================================================================== the drawing for the worked steps
 
 def register():
-    import visuals
-    if "lc_state" in visuals.BUILDERS:
-        return
-    from canvas import INK, MUTED, fit_text
-    from drawlib import _Track
-
-    def draw_struct(cv, f, x0, y0, w, h, step):
-        v, kind, ptrs = f.get("struct"), f.get("kind"), f.get("pointers") or {}
-        if kind in ("array", "string"):
-            items = list(v)[:20]
-            n = max(1, len(items))
-            cw = min(112, w / n)
-            for i, val in enumerate(items):
-                hit = i in ptrs.values()
-                cv.rect(x0 + i * cw, y0, cw - 4, 80, step, "#ffec99" if hit else "#ffffff", INK, 1.5, rounded=False)
-                txt = str(val) if not isinstance(val, float) else f"{val:g}"
-                cv.text(x0 + i * cw + (cw - 4) / 2, y0 + 40, txt[:6], step, 32 if len(txt) < 4 else 22, INK,
-                        "center", "middle", math=False)
-                cv.text(x0 + i * cw + (cw - 4) / 2, y0 + 86, str(i), step, 16, MUTED, "center", "top", math=False)
-            for pi, (name, idx) in enumerate(list(ptrs.items())[:4]):
-                px = x0 + idx * cw + (cw - 4) / 2
-                col = ["#e03131", "#1971c2", "#2f9e44", "#9c36b5"][pi]
-                cv.arrow(px, y0 + 160 + pi * 8, px, y0 + 112, step, color=col)
-                cv.text(px, y0 + 164 + pi * 8, name, step, 22, col, "center", "top", math=False)
-            return 150
-        if kind == "grid":
-            rows = v[:10]
-            nr, nc = len(rows), max(len(r) for r in rows) if rows else 1
-            cs = min(74, w / max(nc, 1), (h - 10) / max(nr, 1))
-            for r, row in enumerate(rows):
-                for c, val in enumerate(row[:14]):
-                    s = str(val)
-                    fill = {"1": "#b2f2bb", "0": "#d0ebff", "X": "#ced4da", "O": "#fff3bf", "#": "#495057",
-                            "2": "#ffa8a8", "A": "#ffd8a8", "B": "#d0bfff", "C": "#99e9f2", "D": "#fcc2d7",
-                            "E": "#c0eb75"}.get(s, "#ffffff")
-                    cv.rect(x0 + c * cs, y0 + r * cs, cs - 2, cs - 2, step, fill, "#868e96", 1, rounded=False)
-                    cv.text(x0 + c * cs + (cs - 2) / 2, y0 + r * cs + (cs - 2) / 2, s[:3], step, max(11, cs * 0.4),
-                            INK, "center", "middle", math=False)
-            return nr * cs + 10
-        if kind == "ll":
-            vals = v.get("ll", [])[:10]
-            bw = min(90, w / max(1, len(vals)) - 30)
-            for i, val in enumerate(vals):
-                x = x0 + i * (bw + 30)
-                cv.rect(x, y0, bw, 50, step, "#e7f5ff", "#1971c2", 1.5)
-                cv.text(x + bw / 2, y0 + 25, str(val), step, 20, INK, "center", "middle", math=False)
-                if i < len(vals) - 1:
-                    cv.arrow(x + bw + 2, y0 + 25, x + bw + 28, y0 + 25, step)
-            if not vals:
-                cv.text(x0, y0 + 20, "empty list", step, 20, MUTED, math=False)
-            return 70
-        if kind == "tree":
-            order = v.get("tree", [])[:31]
-            levels = max(1, int(math.log2(len(order))) + 1) if order else 1
-            lh = min(70, (h - 10) / levels)
-            pos = {}
-            for i, val in enumerate(order):
-                if val is None:
-                    continue
-                lvl = int(math.log2(i + 1))
-                k = i + 1 - 2 ** lvl
-                x = x0 + w * (k + 0.5) / (2 ** lvl)
-                y = y0 + 22 + lvl * lh
-                pos[i] = (x, y)
-                parent = (i - 1) // 2
-                if i and parent in pos:
-                    cv.line([pos[parent], (x, y)], step, MUTED, 1.5)
-            for i, (x, y) in pos.items():
-                cv.ellipse(x - 22, y - 22, 44, 44, step, "#e7f5ff", "#1971c2", 1.5)
-                cv.text(x, y, str(order[i]), step, 17, INK, "center", "middle", math=False)
-            return levels * lh + 20
-        return 0
-
-    def build_lc_state(cv, v, box, step):
-        frames = [f for f in v.get("frames") or [] if isinstance(f, dict)][:14]
-        if not frames:
-            return step
-        x0, y0, x1, y1 = box
-        W, H = x1 - x0, y1 - y0
-        sw = W * 0.6
-        for k, f in enumerate(frames):
-            until = None if k == len(frames) - 1 else step + 1
-            t = _Track(cv)
-            label = f"step {k + 1} of {len(frames)}" + (f"  (out of {v.get('total')} small steps)"
-                                                         if v.get("total", 0) > len(frames) else "")
-            cv.text(x0, y0, label, step, 16, MUTED, "left", "top", math=False)
-            if f.get("struct") is not None and f.get("kind"):
-                cv.text(x0, y0 + 26, v.get("name") or "", step, 18, "#1971c2", "left", "top", math=False)
-                draw_struct(cv, f, x0, y0 + 54, sw, H - 190, step)
-            rx = x0 + sw + 30 if f.get("kind") else x0
-            rw = x1 - rx
-            yy = y0 + 26
-            for name, val in list(f.get("vars", {}).items())[:7]:
-                hot = name in (f.get("changed") or [])
-                cv.rect(rx, yy, rw * 0.34, 40, step, "#fff4e6" if hot else "#f1f3f5", "#e8590c" if hot else "#adb5bd",
-                        2 if hot else 1)
-                cv.text(rx + 10, yy + 20, name[:16], step, 18, INK, "left", "middle", math=False)
-                txt, sz = fit_text(val, rw * 0.62, 38, 19, 11)
-                e = cv.text(rx + rw * 0.36, yy + 20, txt, step, sz, "#e8590c" if hot else INK, "left", "middle",
-                            math=False)
-                if e:
-                    e["fontFamily"] = 3
-                yy += 46
-            if f.get("math"):
-                mt, ms = fit_text(f["math"], W, 90, 30, 16)
-                cv.rect(x0 - 10, y1 - 110, W + 20, 104, step, "#f8f9fa", "#495057", 1.5)
-                cv.text(x0 + 6, y1 - 58, mt, step, ms, INK, "left", "middle", math=False)
-            if f.get("ret") is not None:
-                cv.rect(rx, yy + 6, rw, 50, step, "#d3f9d8", "#2f9e44", 2)
-                cv.text(rx + 14, yy + 31, f"answer = {f['ret']}", step, 22, "#2b8a3e", "left", "middle", math=False)
-            t.tag(until=until, fade=True)
-            step += 1
-        return step
-
-    visuals.BUILDERS["lc_state"] = build_lc_state
+    import lc_draw
+    lc_draw.register()
 
 
 def register_all():
@@ -646,6 +721,7 @@ def main(argv=None):
     ap.add_argument("--out", default=str(Path.home() / "StudyMate" / "leetcode"))
     ap.add_argument("--ai", metavar="MODEL", help="use this Ollama model (e.g. qwen3:8b) to write the worked steps "
                     "for problems without a hand-written walkthrough; kept only if it reaches the right answer")
+    ap.add_argument("--no-sheets", action="store_true", help="skip the one-page math sheet pictures")
     ap.add_argument("--ollama-host", help="Ollama address if not this PC (e.g. your Kaggle tunnel)")
     args = ap.parse_args(argv)
     global AI, AI_CACHE
@@ -669,23 +745,46 @@ def main(argv=None):
         todo = [t for t in todo if t[2] in want]
     if args.category:
         todo = [t for t in todo if t[1].lower() == args.category.lower()]
-    made, missing, no_trace = 0, [], []
+    made, missing, plain = [], [], []
     for n, cat, slug in todo:
         if slug not in rows:
             missing.append(slug)
             continue
-        ir, md = lesson(rows[slug], cat, n, slug)
+        d = lesson_data(rows[slug], cat, n, slug)
         name = f"{n:03d}_{slug}"
+        (out / f"{name}.md").write_text(lesson_md(d), encoding="utf-8")
+        how = (d["ex"] or {}).get("how", "")
+        if how not in ("walker", "ai"):
+            plain.append(slug)
+        made.append((name, d))
+        print(f"[leetcode] {name}: steps by {how or 'none'}", flush=True)
+    sheets = {}
+    if made and not args.no_sheets:
+        import lc_sheet
+        jobs = []
+        for name, d in made:
+            try:
+                jobs.append((lc_sheet.sheet_html(d), out / f"{name}.png"))
+            except Exception as e:
+                print(f"[leetcode] {name}: no sheet picture ({type(e).__name__})", flush=True)
+        try:
+            lc_sheet.render_pngs(jobs)
+            sheets = {Path(p).stem: Path(p) for _, p in jobs}
+            print(f"[leetcode] {len(jobs)} math sheet picture(s) (.png)", flush=True)
+        except Exception as e:
+            print(f"[leetcode] math sheet pictures skipped: {type(e).__name__}: {str(e)[:200]}", flush=True)
+    for name, d in made:
+        ir = lesson_ir(d, sheets.get(name))
         (out / f"{name}.lesson.json").write_text(json.dumps(ir, ensure_ascii=False), encoding="utf-8")
-        (out / f"{name}.md").write_text(md, encoding="utf-8")
-        if not any(s["visual_type"] == "lc_state" for s in ir["scenes"]):
-            no_trace.append(slug)
-        made += 1
-        print(f"[leetcode] {name}: {len(ir['scenes'])} scenes"
-              + ("" if slug not in no_trace else " (no worked steps: the example couldn't be run)"), flush=True)
+    if AI:
+        print(f"[leetcode] AI: {AI_STATS['kept']} worked examples kept, {AI_STATS['rejected']} rejected (wrong answer)"
+              + (f"; error: {AI_STATS['error']}" if AI_STATS["error"] else ""), flush=True)
+    if plain:
+        print(f"[leetcode] {len(plain)} problem(s) show the solution's variables instead of math steps"
+              + ("" if AI else " (tick the AI option to get number-by-number steps)"), flush=True)
     if AI:
         cache.write_text(json.dumps(AI_CACHE, ensure_ascii=False, indent=0), encoding="utf-8")
-    print(f"[leetcode] {made} lessons in {out}" + (f"; not in the dataset: {', '.join(missing)}" if missing else ""))
+    print(f"[leetcode] {len(made)} lessons in {out}" + (f"; not in the dataset: {', '.join(missing)}" if missing else ""))
     print(f"[leetcode] make the videos:  python engine/run.py \"{out}\" --ai off")
 
 

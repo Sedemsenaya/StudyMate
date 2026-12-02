@@ -44,10 +44,12 @@ def LeetCodePage():
     _, redraw = ft.use_state(0.0)
     st = session.current()
     page, S, user = st["page"], st["settings"], st["user"]
-    lc = st.setdefault("lc", {"train": S.get("lc_train") or str(DEFAULT_DIR / "LeetCode_train.parquet"),
-                              "test": S.get("lc_test") or str(DEFAULT_DIR / "LeetCode_test.parquet"),
+    lc = st.setdefault("lc", {"train": "", "test": "",
                               "category": "", "problem": "", "use_ai": False, "busy": False,
-                              "message": "", "sheet": "", "made": []})
+                              "message": "", "sheet": "", "made": [], "ai": S.get("ai", "off"), "ai_note": "", "test": None})
+    for key in ("train", "test"):                 # saved paths, else the usual place
+        if not lc.get(key):
+            lc[key] = S.get("lc_" + key) or str(DEFAULT_DIR / f"LeetCode_{key}.parquet")
     job.listen(user, "leetcode", redraw)
     my_job = job.get(user)
     out = paths.HOME / "leetcode"
@@ -61,8 +63,8 @@ def LeetCodePage():
         redraw(time.time())
 
     def sheet_for(n, slug):
-        f = out / f"{n:03d}_{slug}.md"
-        return f.read_text(encoding="utf-8") if f.exists() else ""
+        f = out / f"{n:03d}_{slug}.png"
+        return str(f) if f.exists() else ""
 
     def pick(key):
         async def on_change(e):
@@ -88,7 +90,7 @@ def LeetCodePage():
 
     # ------------------------------------------------------------------ step 1: lessons + math sheets
     async def make_sheets():
-        files = [p for p in (lc["train"], lc["test"]) if p.strip()]
+        files = [p for p in (lc.get("train") or "", lc.get("test") or "") if p.strip()]
         missing = [p for p in files if not Path(p).exists()]
         if not files or missing:
             say("Can't find: " + ", ".join(missing or ["the parquet files"]) + ". Check the paths above.")
@@ -100,10 +102,14 @@ def LeetCodePage():
             cmd += ["--only", lc["problem"]]
         elif lc["category"]:
             cmd += ["--category", lc["category"]]
-        if lc["use_ai"] and S["ai"] != "off":
+        where = lc["ai"]
+        if where != "off":
+            if where == "kaggle" and not ai.clean_url(S["kaggle_url"]):
+                say("Paste your Kaggle notebook's address on 'Make a lesson' first, or pick My PC / No AI.")
+                return False
             cmd += ["--ai", ai.MODELS[0], "--ollama-host",
-                    ai.LOCAL_OLLAMA if S["ai"] == "pc" else ai.clean_url(S["kaggle_url"])]
-        lc["busy"] = True
+                    ai.LOCAL_OLLAMA if where == "pc" else ai.clean_url(S["kaggle_url"])]
+        lc["busy"], lc["ai_note"] = True, ""
         say("Reading the problems and working out the examples...")
         env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
         flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
@@ -117,6 +123,8 @@ def LeetCodePage():
                     break
                 line = raw.decode("utf-8", errors="replace").rstrip()
                 last = line or last
+                if line.startswith("[leetcode] AI:") or "show the solution's variables" in line:
+                    lc["ai_note"] = line.replace("[leetcode] ", "")
                 m = re.match(r"\[leetcode\] (\d{3}_[\w-]+): ", line)
                 if m:
                     made.append(m.group(1))
@@ -130,6 +138,8 @@ def LeetCodePage():
         lc["made"] = made
         if lc["problem"]:
             lc["sheet"] = sheet_for(*[(n, s) for n, _, s in problems if s == lc["problem"]][0])
+        elif made:
+            lc["sheet"] = str(out / f"{made[0]}.png") if (out / f"{made[0]}.png").exists() else ""
         say(f"{len(made)} math sheet(s) ready in {out}" +
             (". Pick one problem to read its sheet here." if len(made) > 1 and not lc["problem"] else "."))
         return True
@@ -148,6 +158,16 @@ def LeetCodePage():
                 await job.run(user, str(f), options)
                 if job.get(user)["stopping"]:
                     break
+
+    async def test_ai(e):
+        lc["test"] = (None, "Testing...")
+        redraw(time.time())
+        lc["test"] = await ai.test(lc["ai"], S["kaggle_url"])
+        redraw(time.time())
+
+    async def pick_ai(e):
+        lc["ai"], lc["test"] = e.control.value or "off", None
+        redraw(time.time())
 
     async def save_voice(e):
         await session.save("voice", e.control.value or "kokoro")
@@ -186,11 +206,16 @@ def LeetCodePage():
                         on_select=save_voice,
                         options=[ft.DropdownOption(key=k, text=t) for k, t in VOICES.items()]),
         ]),
-        ft.Checkbox(label=f"Let the AI write the worked steps for problems without a hand-written walkthrough "
-                          f"(uses '{ai.CHOICES.get(S['ai'], 'No AI')}' from Make a lesson; kept only if it reaches "
-                          "the right answer)", value=lc["use_ai"], disabled=S["ai"] == "off",
-                    on_change=lambda e: (lc.__setitem__("use_ai", bool(e.control.value)), redraw(time.time()))),
-
+        ft.Row(wrap=True, spacing=12, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+            ft.Dropdown(label="AI for the worked steps", value=lc["ai"], width=380, on_select=pick_ai,
+                        options=[ft.DropdownOption(key=k, text=t) for k, t in ai.CHOICES.items()]),
+            *([ft.Button("Test", icon=ft.Icons.WIFI_TETHERING, on_click=test_ai)] if lc["ai"] != "off" else []),
+        ]),
+        ft.Text("32 problems have hand-written number walkthroughs. For the others the AI writes the steps; "
+                "they are kept only when they reach the right answer. Without AI those show the solution's variables.",
+                size=12, color=ft.Colors.GREY_700),
+        *([ft.Text(lc["test"][1], color=ft.Colors.GREEN_700 if lc["test"][0] else ft.Colors.GREY_700
+                   if lc["test"][0] is None else ft.Colors.RED_700)] if lc["test"] and lc["ai"] != "off" else []),
         ft.Row(wrap=True, spacing=12, controls=[
             ft.Button("Math sheet only", icon=ft.Icons.FUNCTIONS, on_click=sheets_click,
                       disabled=lc["busy"] or my_job["running"]),
@@ -205,6 +230,7 @@ def LeetCodePage():
         *([ft.Text(f"About 1 to 3 minutes per video; {n_chosen} videos is a long run. You can stop any time.",
                    color=ft.Colors.AMBER_900)] if n_chosen > 10 else []),
         *([ft.Text(lc["message"])] if lc["message"] else []),
+        *([ft.Text(lc["ai_note"], color=ft.Colors.AMBER_900)] if lc["ai_note"] else []),
         *([ft.Text(f"{my_job['pdf']}: {my_job['stage']}", weight=ft.FontWeight.BOLD),
            ft.ProgressBar(value=my_job["progress"], width=500)] if my_job["pdf"] else []),
         *([ft.Text(my_job["error"], color=ft.Colors.RED)] if my_job["error"] else []),
@@ -212,11 +238,20 @@ def LeetCodePage():
                    weight=ft.FontWeight.BOLD)] if my_job["video"] and my_job["pdf"].endswith(".lesson.json")
           else []),
 
-        *([ft.Container(padding=20, border_radius=12, bgcolor=ft.Colors.SURFACE_CONTAINER,
-                        content=ft.Markdown(lc["sheet"], selectable=True,
-                                            extension_set=ft.MarkdownExtensionSet.GITHUB_WEB))]
-          if lc["sheet"] else []),
+        *([ft.Text("Math sheet", size=18, weight=ft.FontWeight.BOLD),
+           ft.Image(src=_img_src(page, lc["sheet"]), fit=ft.BoxFit.CONTAIN, width=1200,
+                    border_radius=10)] if lc["sheet"] else []),
     ])
+
+
+def _img_src(page, path):
+    """Desktop: the file itself. Web: its address under the app's assets folder (~/StudyMate)."""
+    if not page.web:
+        return path
+    try:
+        return "/" + Path(path).resolve().relative_to(paths.HOME.resolve()).as_posix()
+    except ValueError:
+        return path
 
 
 def _python():

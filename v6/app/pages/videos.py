@@ -200,11 +200,27 @@ def VideosPage():
         controls=bars)
 
     big = st.get("big", False)
-    lessons = ft.Container(width=300, visible=not big, content=ft.ListView(expand=True, controls=[
-        ft.ListTile(leading=ft.Icon(ft.Icons.PLAY_CIRCLE_OUTLINE), title=ft.Text(_title(p), max_lines=2),
-                    subtitle=ft.Text(time.strftime("%b %d, %H:%M", time.localtime(Path(p).stat().st_mtime))),
-                    selected=p == chosen, on_click=choose(p))
-        for p in vids]))
+    query = st.get("vsearch", "")
+    words = query.lower().split()
+    shown = [p for p in vids if all(w in (_title(p) + " " + Path(p).name).lower() for w in words)]
+
+    def search(e):
+        st["vsearch"] = e.control.value or ""
+        redraw(time.time())
+
+    lessons = ft.Container(width=300, visible=not big, content=ft.Column(expand=True, spacing=6, controls=[
+        ft.TextField(key="vsearch", value=query, hint_text="Search my videos", dense=True,
+                     prefix_icon=ft.Icons.SEARCH, on_change=search,
+                     suffix=ft.IconButton(ft.Icons.CLEAR, icon_size=18, tooltip="Clear",
+                                          on_click=lambda e: (st.__setitem__("vsearch", ""), redraw(time.time())))
+                     if query else None),
+        ft.Text(f"{len(shown)} of {len(vids)}" if words else f"{len(vids)} videos", size=12,
+                color=ft.Colors.GREY_700),
+        ft.ListView(expand=True, controls=[
+            ft.ListTile(leading=ft.Icon(ft.Icons.PLAY_CIRCLE_OUTLINE), title=ft.Text(_title(p), max_lines=2),
+                        subtitle=ft.Text(time.strftime("%b %d, %H:%M", time.localtime(Path(p).stat().st_mtime))),
+                        selected=p == chosen, on_click=choose(p))
+            for p in shown] or [ft.Text("No videos match.", color=ft.Colors.GREY_700)])]))
     viewer = ft.Column(expand=True, spacing=8, controls=[
         ft.Container(expand=True, content=player),
     ])

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # StudyMate macOS builder: makes  dist-mac/StudyMate.app  and  installer/Output/StudyMate-<version>-mac.dmg
 #
-#   bash installer/build_macos.sh 1.0.3          (run from the v6 folder, on a Mac)
+#   bash installer/build_macos.sh 1.0.4          (run from the v6 folder, on a Mac)
 #
 # Normally GitHub Actions runs this for you (.github/workflows/macos.yml), so you don't need a Mac.
 # Builds for the Mac it runs on: Apple Silicon (arm64) on GitHub's macos-latest.
 set -euo pipefail
 
-VERSION="${1:-1.0.3}"
+VERSION="${1:-1.0.4}"
 V6="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$V6/dist-mac"
 APP="$DIST/StudyMate.app"

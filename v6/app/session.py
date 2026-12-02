@@ -11,7 +11,7 @@ import flet as ft
 
 SESSIONS = {}                                    # id(page) -> this tab's state
 SAVE = "studymate."                              # prefix of the saved settings
-DEFAULTS = {"ai": "pc", "kaggle_url": "", "pages": "", "voice": "kokoro", "style": "pages"}
+DEFAULTS = {"ai": "pc", "kaggle_url": "", "pages": "", "voice": "kokoro", "style": "pages", "lc_train": "", "lc_test": ""}
 
 
 async def start(page, choices):
