@@ -1060,15 +1060,19 @@ def find_code(pdf, index):
             x0 = cells[1][0] if len(cells) >= 2 and cells[0][1].strip().isdigit() else L["x0"] + L["cw"] * (len(m.group(1)) + 1)
         rows.append({"L": L, "num": num, "x0": x0, "text": body})
 
+    import ccna
+
     def codeish(r):
         t = r["text"]
-        return bool(MONO_FONT.search(r["L"].get("font", "")) or
+        return bool(MONO_FONT.search(r["L"].get("font", "")) or ccna.LOOKS_IOS.match(t) or
                     (CODE_LINE.match(t) and not BULLET.match(t) and len(t) < 120 and not t.endswith(".")) or
                     re.match(r"^\s*(//|/\*|\*|#include|#define|\}|\{|\)\s*;?$)", t))
 
     caption = re.compile(r"^\s*(Code Sample|Listing|Program|Figure|Fig\.|Table|Example)\s*\d", re.I)
 
     def prose(t):                                     # "The full program can be found in Code"
+        if re.search(r"\d+\.\d+\.\d+\.\d+|\b(up|down)\s*$", t):  # a row of show output (CCNA)
+            return False
         return len(re.findall(r"[A-Za-z]{2,}", t)) >= 6 and not re.search(r"[;{}=()\[\]]|//|#", t)
 
     out, i = [], 0
@@ -1096,7 +1100,7 @@ def find_code(pdf, index):
         if good:
             code = rebuild_code([(rows[k]["x0"], rows[k]["L"]["y"], rows[k]["text"], rows[k]["L"]["cw"])
                                  for k in run if rows[k]["text"]])
-            lang = _lang(code)
+            lang = ccna.code_kind(code) or _lang(code)       # Cisco CLI / show output first (CCNA labs)
             if lang and code.strip():
                 Ls = [rows[k]["L"] for k in run]
                 out.append({"code": code.rstrip() + "\n", "lang": lang,
@@ -1450,6 +1454,9 @@ def tutor_pdf(pdf, pages=None, ai=None, log=print, lesson_no=1, scale=2.0, max_r
     stats = {"items": 0, "solved": 0, "retried": 0, "unsolved": 0, "pictures": 0, "drawn": 0, "code": 0,
              "checkpoints": 0, "terms": 0}
     _register_card()
+    import ccna
+    ccna.register()
+    ccna_seen, topo_seen = set(), set()                  # subnetting questions / networks already drawn
     taught = set()                                       # a key term is taught once per lesson
 
     def add_terms(o, title, iid, page, kind, first_part):
@@ -1501,6 +1508,16 @@ def tutor_pdf(pdf, pages=None, ai=None, log=print, lesson_no=1, scale=2.0, max_r
              "narration": f"Page {P['page']}. " + (f"On this page: {'; '.join(names)}. We will go through everything."
                                                   if names else "Let's read it together."),
              "source": {"pages": [P["page"]]}})
+        try:                                            # a CCNA lab's Addressing Table, drawn as the network
+            rows = ccna.addressing_table([u["s"] for u in P["lines"]])
+            key = tuple(sorted({r["device"] for r in rows}))
+            if rows and key not in topo_seen:
+                topo_seen.add(key)
+                add(ccna.topology_scene(rows, pid, P["page"]))
+                stats["ccna_topology"] = stats.get("ccna_topology", 0) + 1
+                log(f"[ccna] p{P['page']}: addressing table, {len(rows)} rows -> network drawing")
+        except Exception as ex:
+            log(f"[ccna] p{P['page']}: addressing table skipped ({type(ex).__name__}: {str(ex)[:60]})")
         for bi, b in enumerate(P["blocks"], 1):
             try:
                 context = f"{b['label']}: {b['text']}".strip()
@@ -1696,12 +1713,24 @@ def tutor_pdf(pdf, pages=None, ai=None, log=print, lesson_no=1, scale=2.0, max_r
                         log(f"[pages] {done}/{total} p{P['page']} {_short(title, 40)!r}: "
                             f"{'solved ' + sol['answer'] if sol else (out or {}).get('kind', 'no AI answer') if isinstance(out, dict) else 'no AI answer'}"
                             f" ({time.perf_counter() - a:.0f}s, ETA {el / done * (total - done):.0f}s)")
+                sub_text = " ".join([b.get("head") or "", b["text"] or ""] + [it.get("text") or "" for it in b["parts"]])
+                for x in ccna.subnet_scenes(sub_text, b["head"] or b["label"], bid, P["page"], ccna_seen):
+                    add(x)                                     # CCNA: subnetting worked out in plain numbers
+                    stats["ccna_subnet"] = stats.get("ccna_subnet", 0) + 1
                 for ci, cb in enumerate(b.get("code") or [], 1):    # the block's code: run it or walk through it
                     done += 1
                     stats["code"] += 1
                     a = time.perf_counter()
                     ctx = f"{context}\n{P['page_text']}"
-                    sc, how = code_scenes(cb, ctx, ai, b["head"] or b["label"], f"{bid}-K{ci:02d}", P["page"])
+                    if cb["lang"] in ("ios", "ios_show"):        # CCNA: typed walkthrough / output explained
+                        fn = ccna.cli_scenes if cb["lang"] == "ios" else ccna.show_scenes
+                        sc = fn(cb["code"], b["head"] or b["label"], f"{bid}-K{ci:02d}", P["page"])
+                        how = "cisco_cli" if cb["lang"] == "ios" else "cisco_show"
+                        if not sc:
+                            sc, how = code_scenes(cb, ctx, ai, b["head"] or b["label"], f"{bid}-K{ci:02d}",
+                                                  P["page"])
+                    else:
+                        sc, how = code_scenes(cb, ctx, ai, b["head"] or b["label"], f"{bid}-K{ci:02d}", P["page"])
                     stats["code_" + how] = stats.get("code_" + how, 0) + 1
                     for x in sc:
                         add(x)
@@ -1718,6 +1747,8 @@ def tutor_pdf(pdf, pages=None, ai=None, log=print, lesson_no=1, scale=2.0, max_r
         f"{stats['code']} code listings ({stats.get('code_ran', 0)} really run), "
         f"{stats.get('derived', 0)} worked step by step, {stats.get('exact', 0)} exact engine drawings, "
         f"{stats['checkpoints']} pause-and-predict checkpoints, {stats['terms']} key terms, "
+        f"CCNA: {stats.get('code_cisco_cli', 0)} CLI, {stats.get('code_cisco_show', 0)} show outputs, "
+        f"{stats.get('ccna_subnet', 0)} subnetting, {stats.get('ccna_topology', 0)} networks, "
         f"{time.perf_counter() - t0:.0f}s")
     return {"title": doc_title, "subject": _short(first_text, 40) or "Lesson", "source_pdf": pdf.name,
             "scenes": scenes, "all_units": [], "page_stats": stats}

@@ -1,0 +1,47 @@
+# Builds the StudyMate Mac app (.dmg) on GitHub's free Apple Silicon Macs.
+#   Automatic: push a tag like v1.0.1  -> the .dmg is attached to that GitHub Release
+#   By hand:   GitHub -> Actions -> "StudyMate macOS" -> Run workflow  -> download it under Artifacts
+name: StudyMate macOS
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version number"
+        default: "1.0.2"
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-latest          # Apple Silicon (M-series)
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: v6
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build StudyMate.app and the .dmg
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="${{ github.event.inputs.version }}"
+          [ -z "$VERSION" ] && VERSION="${GITHUB_REF_NAME#v}"
+          bash installer/build_macos.sh "$VERSION"
+
+      - name: Keep the .dmg as a download (Actions -> this run -> Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: StudyMate-mac
+          path: v6/installer/Output/*.dmg
+          retention-days: 14
+
+      - name: Attach the .dmg to the GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: v6/installer/Output/*.dmg

@@ -43,6 +43,29 @@ How a lesson is made: `pages/lesson.py` -> `job.run()` starts `engine/run.py my.
 as a separate process -> `job.py` reads its log lines (`[pages] 3/10`, `[render] 5/20 scenes`) to move the
 progress bar -> the finished MP4 shows up in **My videos**.
 
+## CCNA labs
+
+Make a lesson from a Cisco lab PDF (lesson style "Every page, in order") and StudyMate adds:
+
+- **The network drawing**: the lab's Addressing Table (Device | Interface | IP | Mask | Gateway) drawn with
+  Cisco-style icons; links come from devices that share a subnet.
+- **CLI walkthroughs**: command listings (`R1(config)# interface g0/0/0` ...) typed one command at a time,
+  with the prompt and mode changing and what each command does.
+- **Show output explained**: `show ip interface brief`, `show ip route`, `show vlan brief`,
+  `show interfaces trunk`, `show ip ospf neighbor`, `show mac address-table`, line by line.
+- **Subnetting in plain numbers**: block size, network, broadcast, usable hosts; "N subnets" and
+  "N hosts" questions too (every answer checked with Python's `ipaddress`).
+
+**Check my lab** (menu): choose the lab PDF, paste a device's `show running-config`, press Check:
+what's done, what's missing, and the commands that fix it. Same thing from the command line:
+
+```
+python engine/ccna_check.py LAB.pdf R1.txt S1.txt
+```
+
+Code: `engine/ccna.py` (rules, drawings, checker), `engine/ccna_check.py`, `app/pages/labcheck.py`.
+No AI and no extra packages needed.
+
 ## Where files go (any user, any computer)
 
 Everything a user makes is kept in **their own** StudyMate folder:

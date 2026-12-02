@@ -1,2 +1,9 @@
+# build output (installer\build_installer.ps1)
 dist/
+dist-mac/
 installer/Output/
+
+# downloaded by setup_windows.bat / setup.sh / the build script - not source code
+engine/assets/bioicons/
+engine/assets/excalidraw-libraries/
+engine/assets/voices/

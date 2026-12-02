@@ -17,19 +17,22 @@ import flet as ft
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "engine"))         # so "import paths" finds engine/paths.py
 sys.path.insert(0, str(ROOT))                    # so "from app import ..." works however it is started
-if (ROOT / "python").is_dir():                   # installed copy (StudyMate-Setup.exe): Chromium lives
-    os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "0")   # inside the bundle, not in the user's AppData
+if (ROOT / "python").is_dir():                   # installed copy (StudyMate-Setup.exe): Chromium is in the
+    _browsers = ROOT / "browsers"                # bundle's browsers\ folder, not in the user's AppData
+    os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(_browsers) if _browsers.is_dir() else "0")
 
 import paths                                     # noqa: E402
 from app import ai, session                      # noqa: E402
 from app.pages.about import AboutPage            # noqa: E402
 from app.pages.home import HomePage              # noqa: E402
+from app.pages.labcheck import LabCheckPage      # noqa: E402
 from app.pages.lesson import LessonPage              # noqa: E402
 from app.pages.videos import VideosPage          # noqa: E402
 
 PAGES = [("Home", ft.Icons.HOME, HomePage),
          ("Make a lesson", ft.Icons.UPLOAD_FILE, LessonPage),
          ("My videos", ft.Icons.VIDEO_LIBRARY, VideosPage),
+         ("Check my lab", ft.Icons.FACT_CHECK, LabCheckPage),
          ("About", ft.Icons.INFO, AboutPage)]
 
 
@@ -66,6 +69,8 @@ async def main(page: ft.Page):
     page.title = "StudyMate"
     page.theme_mode = ft.ThemeMode.LIGHT
     page.padding = 0
+    if not page.web:                               # desktop window: our icon instead of Flet's
+        page.window.icon = str(Path(__file__).resolve().parent / "assets" / "icon.ico")
     await session.start(page, ai.CHOICES)
     page.render_views(App)
 

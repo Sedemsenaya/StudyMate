@@ -6,7 +6,11 @@
 ; Users' PDFs and videos stay in C:\Users\<name>\StudyMate and are never touched by install/uninstall.
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.0.2"
+#endif
+; full path of the built app (the script passes it; no "..\" so paths stay short)
+#ifndef DistDir
+  #define DistDir "..\dist\StudyMate"
 #endif
 
 [Setup]
@@ -42,7 +46,7 @@ Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\app"
 
 [Files]
-Source: "..\dist\StudyMate\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#DistDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 ; pythonw.exe = no black console window behind the app
