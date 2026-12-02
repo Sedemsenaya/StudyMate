@@ -1,5 +1,19 @@
 # StudyMate changelog
 
+## 1.0.3
+
+**LeetCode math (new page)**
+- Pick a NeetCode 150 category or problem from your LeetCode parquet files; read its math sheet in the app
+  and make narrated videos that teach the math, not the code:
+  problem, the condition, an example worked step by step with the real numbers, a pause to predict,
+  the check, how fast it is in numbers (n = 10, 1,000, 100,000), and the takeaway.
+- Every example's answer is checked by running a correct solution (132 of the 137 problems in the dataset match).
+- Hand-written number walkthroughs for 14 problems; optional AI (your Ollama or Kaggle) writes the rest,
+  kept only when it reaches the right answer.
+- Command line too: `engine\leetcode.py --parquet LeetCode_train.parquet --parquet LeetCode_test.parquet`.
+- The engine now also accepts ready lessons (`*.lesson.json`) besides PDFs.
+- New packages: pyarrow, sortedcontainers.
+
 ## 1.0.2
 
 **CCNA labs**

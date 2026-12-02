@@ -26,12 +26,14 @@ from app import ai, session                      # noqa: E402
 from app.pages.about import AboutPage            # noqa: E402
 from app.pages.home import HomePage              # noqa: E402
 from app.pages.labcheck import LabCheckPage      # noqa: E402
+from app.pages.leetcode import LeetCodePage      # noqa: E402
 from app.pages.lesson import LessonPage              # noqa: E402
 from app.pages.videos import VideosPage          # noqa: E402
 
 PAGES = [("Home", ft.Icons.HOME, HomePage),
          ("Make a lesson", ft.Icons.UPLOAD_FILE, LessonPage),
          ("My videos", ft.Icons.VIDEO_LIBRARY, VideosPage),
+         ("LeetCode math", ft.Icons.FUNCTIONS, LeetCodePage),
          ("Check my lab", ft.Icons.FACT_CHECK, LabCheckPage),
          ("About", ft.Icons.INFO, AboutPage)]
 

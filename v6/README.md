@@ -66,6 +66,26 @@ python engine/ccna_check.py LAB.pdf R1.txt S1.txt
 Code: `engine/ccna.py` (rules, drawings, checker), `engine/ccna_check.py`, `app/pages/labcheck.py`.
 No AI and no extra packages needed.
 
+## LeetCode math
+
+**LeetCode math** (menu): point it at `LeetCode_train.parquet` and `LeetCode_test.parquet`, pick a NeetCode 150
+category or one problem, then **Math sheet only** (seconds, shown in the app) or **Generate videos**
+(about 1 to 3 minutes each; they appear in My videos). Files go to `~/StudyMate/leetcode`.
+
+Each lesson teaches the math with plain numbers: the condition, the example worked step by step, a pause to
+predict, the check, how fast it is, the takeaway. Tick the AI box to have your Ollama write number-by-number
+steps for problems without a hand-written walkthrough (kept only if they reach the right answer).
+
+Command line:
+
+```
+python engine/leetcode.py --parquet LeetCode_train.parquet --parquet LeetCode_test.parquet --category "Binary Search"
+python engine/run.py ~/StudyMate/leetcode --ai off
+```
+
+Code: `engine/leetcode.py` (lessons + sheets), `engine/lc_math.py` (number walkthroughs),
+`engine/lc_notes.py` (the math of each problem), `engine/neetcode150.py`, `app/pages/leetcode.py`.
+
 ## Where files go (any user, any computer)
 
 Everything a user makes is kept in **their own** StudyMate folder:

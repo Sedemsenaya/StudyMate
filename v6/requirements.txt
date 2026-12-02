@@ -26,3 +26,5 @@ pillow
 rdkit               # draws molecules
 sqlglot             # runs SQL examples
 httpx
+pyarrow             # reads the LeetCode parquet files (leetcode.py)
+sortedcontainers    # some LeetCode solutions import it

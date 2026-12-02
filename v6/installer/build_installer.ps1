@@ -5,15 +5,15 @@
 # then   installer\Output\StudyMate-Setup-<version>.exe   the setup wizard you share.
 #
 # Run from the v6 folder (PowerShell):
-#     powershell -ExecutionPolicy Bypass -File installer\build_installer.ps1 -Version 1.0.2
+#     powershell -ExecutionPolicy Bypass -File installer\build_installer.ps1 -Version 1.0.3
 # Only re-pack an existing dist\StudyMate into the setup .exe (skips the 15-minute rebuild):
-#     powershell -ExecutionPolicy Bypass -File installer\build_installer.ps1 -Version 1.0.2 -InstallerOnly
+#     powershell -ExecutionPolicy Bypass -File installer\build_installer.ps1 -Version 1.0.3 -InstallerOnly
 #
 # Needs on YOUR PC only (users need none of this): internet, Inno Setup 6
 #   (winget install JRSoftware.InnoSetup). Git and Node.js are optional (more icons).
 
 param(
-    [string]$Version = "1.0.2",
+    [string]$Version = "1.0.3",
     [switch]$SkipInstaller,         # only build dist\StudyMate (to test it before packaging)
     [switch]$InstallerOnly          # only pack the dist\StudyMate you already built
 )

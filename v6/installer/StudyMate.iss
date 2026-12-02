@@ -6,7 +6,7 @@
 ; Users' PDFs and videos stay in C:\Users\<name>\StudyMate and are never touched by install/uninstall.
 
 #ifndef AppVersion
-  #define AppVersion "1.0.2"
+  #define AppVersion "1.0.3"
 #endif
 ; full path of the built app (the script passes it; no "..\" so paths stay short)
 #ifndef DistDir

@@ -220,11 +220,17 @@ def main(argv=None):
               f"tts={args.tts}x{args.tts_workers} render_tabs={args.render_workers} "
               f"size={args.size}@{args.fps}fps planner={args.planner}")
 
-    pdfs = []
+    pdfs, ready = [], []      # ready: finished lessons (*.lesson.json, e.g. from leetcode.py)
     for inp in args.inputs:
         p = Path(inp)
-        pdfs += sorted(p.rglob("*.pdf")) if p.is_dir() else [p]
-    blog.info(f"{len(pdfs)} PDF(s)")
+        if p.is_dir():
+            pdfs += sorted(p.rglob("*.pdf"))
+            ready += sorted(p.rglob("*.lesson.json"))
+        elif p.name.endswith(".lesson.json"):
+            ready.append(p)
+        else:
+            pdfs.append(p)
+    blog.info(f"{len(pdfs)} PDF(s)" + (f", {len(ready)} ready lesson(s)" if ready else ""))
     stage = {}
 
     # ---------------- 1 extract (process pool)
@@ -334,7 +340,16 @@ def main(argv=None):
             if args.ai == "on":
                 raise SystemExit(f"[ai] Ollama not usable: {ex}")
             blog.info(f"[ai] off ({type(ex).__name__}: {str(ex)[:240]}); rules sketches")
+    if ready:
+        import leetcode
+        leetcode.register_all()            # the drawings these lessons use
+        for p in ready:
+            ir = json.loads(p.read_text(encoding="utf-8"))
+            per_pdf[p] = {"kind": "pages", "pages": len(ir.get("scenes") or []), "cpu_s": 0.0, "reader": "lesson file"}
+            lessons.append({"pdf": p, "ir": ir, "plan_s": 0.0, "slides": per_pdf[p]["pages"]})
     for pdf, d in per_pdf.items():
+        if d["kind"] == "pages" and str(pdf).endswith(".lesson.json"):
+            continue
         if d["kind"] == "pages":
             from pagetutor import tutor_pdf
             li += 1
